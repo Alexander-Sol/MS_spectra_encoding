@@ -3,7 +3,7 @@ import numpy as np
 
 # ── Constants ─────────────────────────────────────────────────────────
 # Target values at m/z = 600 from the "Low-Dimensional Numerical Example"
-# in 03_Casanovo.ipynb (λ0..λ5). We build visually nice waves that hit these
+# in 04_Casanovo.ipynb (λ0..λ5). We build visually nice waves that hit these
 # exact values at x=600, even if the periods are "fake."
 
 # [\approx 0,\; 0.42445,\; -0.39186,\; -0.78066,\; -0.04480,\; 0.36812]$$

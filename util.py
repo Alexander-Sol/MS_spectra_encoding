@@ -570,7 +570,7 @@ def lcms_point_cloud(points, mz_range=None):
 def lcms_encoding_footprint(image, cloud):
     """Compare the DeepIso image and PointIso point cloud on sparsity and memory.
 
-    This is the core takeaway of notebook 05, quantified: for the *same* LC-MS
+    This is the core takeaway of notebook 06, quantified: for the *same* LC-MS
     window, how much of the fixed-resolution image is actually empty, and how many
     bytes does each encoding cost? The image (see :func:`build_lcms_image`) spends
     one pixel per (scan, m/z-bin) cell whether or not a peak is there; the point
