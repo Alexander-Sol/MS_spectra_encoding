@@ -13,3 +13,4 @@ scikit-learn==1.7.1
 scipy==1.16.1
 spectrum-utils==0.4.2
 umap-learn==0.6.0
+importlib
