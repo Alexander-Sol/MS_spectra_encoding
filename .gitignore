@@ -217,3 +217,5 @@ __marimo__/
 media
 
 *.mzML
+# Local planning notes (not course material)
+PathToPublication.md
