@@ -785,7 +785,9 @@ def plot_lcms_map(points, mz_bin=1.0, title=None, highlight=None):
 
         * ``rt_range`` and ``mz_range`` -- (low, high) tuples; draws a box.
         * ``point`` -- (rt, mz) tuple; draws an open-circle marker (e.g. the precursor).
-        * ``label`` -- text placed at the top-left corner of the box (or next to the point).
+        * ``label`` -- legend entry for the box.
+        * ``point_label`` -- legend entry for the point.
+        Legend entries are shown above the plot so they don't cover any peaks.
 
     Returns
     -------
@@ -799,6 +801,7 @@ def plot_lcms_map(points, mz_bin=1.0, title=None, highlight=None):
         box = dict(x0=x0, x1=x1, y0=y0, y1=y1)
     point = highlight.get('point')  # given as (rt, mz); drawn at x = mz, y = rt
     label = highlight.get('label')
+    point_label = highlight.get('point_label')
     hl_color = '#FF4081'  # magenta: stands out against Viridis and the black background
 
     # Rows: one per MS1 scan, in RT order.
@@ -830,26 +833,30 @@ def plot_lcms_map(points, mz_bin=1.0, title=None, highlight=None):
             hovertemplate=('m/z: %{x:' + ('.1f' if mz_bin >= 0.1 else '.2f')
                            + '}<br>RT: %{y:.3f} min<br>log10 intensity: %{z:.2f}<extra></extra>'),
         ))
+        # Labels go in a legend above the plot rather than on the map itself,
+        # so it doesn't cover any peaks. The box is drawn as a closed line trace
+        # (instead of a layout shape) so it can carry a legend entry.
         if box is not None:
-            fig.add_shape(type='rect', **box, line=dict(color=hl_color, width=2),
-                          fillcolor='rgba(0,0,0,0)')
+            fig.add_trace(go.Scatter(
+                x=[box['x0'], box['x1'], box['x1'], box['x0'], box['x0']],
+                y=[box['y0'], box['y0'], box['y1'], box['y1'], box['y0']],
+                mode='lines', line=dict(color=hl_color, width=2),
+                name=label, showlegend=bool(label), hoverinfo='skip',
+            ))
         if point is not None:
             fig.add_trace(go.Scatter(
-                x=[point[1]], y=[point[0]], mode='markers', showlegend=False,
+                x=[point[1]], y=[point[0]], mode='markers',
+                name=point_label, showlegend=bool(point_label),
                 marker=dict(symbol='circle-open', size=14, color=hl_color, line=dict(width=2)),
                 hovertemplate='m/z: %{x:.4f}<br>RT: %{y:.3f} min<extra>highlight</extra>',
             ))
-        if label:
-            lx, ly = (box['x0'], box['y1']) if box is not None else (point[1], point[0])
-            fig.add_annotation(x=lx, y=ly, text=label, showarrow=False,
-                               xanchor='left', yanchor='bottom',
-                               font=dict(color=hl_color, size=12))
         fig.update_layout(
             title=title,
             xaxis_title='m/z',
             yaxis_title='Retention time (min)',
             plot_bgcolor='black',
             height=600,
+            legend=dict(orientation='h', yanchor='bottom', y=1.0, xanchor='right', x=1.0),
         )
         return fig
     except Exception:
@@ -866,13 +873,13 @@ def plot_lcms_map(points, mz_bin=1.0, title=None, highlight=None):
             import matplotlib.patches as mpatches
             ax.add_patch(mpatches.Rectangle(
                 (box['x0'], box['y0']), box['x1'] - box['x0'], box['y1'] - box['y0'],
-                fill=False, edgecolor=hl_color, linewidth=2,
+                fill=False, edgecolor=hl_color, linewidth=2, label=label,
             ))
         if point is not None:
-            ax.plot(point[1], point[0], 'o', mfc='none', mec=hl_color, ms=12, mew=2)
-        if label:
-            lx, ly = (box['x0'], box['y1']) if box is not None else (point[1], point[0])
-            ax.text(lx, ly, label, color=hl_color, va='bottom', ha='left')
+            ax.plot(point[1], point[0], 'o', mfc='none', mec=hl_color, ms=12, mew=2,
+                    label=point_label)
+        if label or point_label:
+            ax.legend(loc='lower right', bbox_to_anchor=(1.0, 1.0), frameon=False)
         ax.set_xlabel('m/z')
         ax.set_ylabel('Retention time (min)')
         ax.set_title(title)
