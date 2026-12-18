@@ -1188,48 +1188,6 @@ def prove_similarity_preservation_plots_and_statistics(mzml_path, bin_width = 0.
     WIDTH_OF_BIN = bin_width
     hash_buckets = hash_buckets  # Increased from 800 to reduce collisions with ~100k dimensional space
 
-    def normalize_intensity():
-        """Normalize intensities across all spectra to range [0,1]"""
-        # Collect all intensities from all spectra
-        all_intensities = []
-        for ms2 in spectra_to_compare:
-            all_intensities.extend(ms2.intensity)
-
-        print(f"Before normalization:\n Mean intensity: {np.mean(all_intensities)}\n " 
-              f"Median intensity: {np.median(all_intensities)}")
-        
-        max_int = max(all_intensities)
-        min_int = min(all_intensities)
-        
-        def normalize_formula(intensity_array):
-            res = []
-            for intensity in intensity_array:
-                int = (intensity - min_int) / (max_int - min_int)
-                res.append(int)
-            return res
-        # Create normalized spectra tuples (mz, normalized_intensity)
-        normalized_spectra = []
-        for ms2 in spectra_to_compare:
-            normalized_intensities = normalize_formula(ms2.intensity)
-            # Create tuple of (mz_array, normalized_intensity_array)
-            normalized_spectrum = (ms2.mz, normalized_intensities)
-            normalized_spectra.append(normalized_spectrum)
-        
-        return normalized_spectra
-
-        # Get normalized data
-     # normalized_spectra_tuples = normalize_intensity()
-
-    # Mutate spectra_to_compare to use normalized data
-    """     spectra_to_compare = [
-        type('NormalizedSpectrum', (), {
-            'mz': mz_array, 
-            'intensity': intensity_array
-        })() 
-        for mz_array, intensity_array in normalized_spectra_tuples
-    ] """
-
-
     def create_sparse_map(mz_array, intensity_array): # same as our code above.
         """Convert spectrum to sparse map representation"""
         sparse_map = {}
@@ -1243,16 +1201,8 @@ def prove_similarity_preservation_plots_and_statistics(mzml_path, bin_width = 0.
         bucket_idx = mmh3.hash(str(sparse_idx), seed=42) % num_buckets
         sign = 1 if mmh3.hash(str(sparse_idx), seed=43) % 2 == 0 else -1
         return bucket_idx, sign
-
-    def sparse_map_to_hash_vector(sparse_map, num_buckets=hash_buckets):
-        """Convert sparse map to a signed hash vector."""
-        hash_vec = [0] * num_buckets
-        for sparse_idx, intensity in sparse_map.items():
-            bucket_idx, sign = hash_bucket_and_sign(sparse_idx, num_buckets)
-            hash_vec[bucket_idx] += sign * intensity
-        return hash_vec
     
-    def sparse_map_to_hash_vector_2(sparse_map, key_to_hash, num_buckets=hash_buckets):
+    def sparse_map_to_hash_vector(sparse_map, key_to_hash, num_buckets=hash_buckets):
         """Convert sparse map to a signed hash vector using pre-computed mappings."""
         hash_vec = [0] * num_buckets
         for sparse_idx, intensity in sparse_map.items():
@@ -1308,7 +1258,7 @@ def prove_similarity_preservation_plots_and_statistics(mzml_path, bin_width = 0.
      
     # Now create hash vectors using the pre-computed signed hash mapping.
     for sparse_map in sparse_maps:
-        hash_vec = sparse_map_to_hash_vector_2(sparse_map, key_to_hash, hash_buckets)
+        hash_vec = sparse_map_to_hash_vector(sparse_map, key_to_hash, hash_buckets)
         hash_vectors.append(hash_vec)
 
     Xh = np.array(hash_vectors)
@@ -1443,11 +1393,11 @@ def prove_similarity_preservation_plots_and_statistics(mzml_path, bin_width = 0.
 
     # Replace print statements with display for pretty printing
     display(Markdown(f"""
-- **Pearson correlation**:  {pearson_corr:.4f} (p-value: {pearson_pval:.2e})
-- **Adjusted Rand Index (independent KMeans on UMAP spaces)**: {ari_score:.4f}
-- **Number of pairwise comparisons**: {len(sparse_upper):,}
-- **Mean absolute error**: {np.mean(np.abs(sparse_upper - hash_upper)):.4f}
-"""))
+        - **Pearson correlation**:  {pearson_corr:.4f} (p-value: {pearson_pval:.2e})
+        - **Adjusted Rand Index (independent KMeans on UMAP spaces)**: {ari_score:.4f}
+        - **Number of pairwise comparisons**: {len(sparse_upper):,}
+        - **Mean absolute error**: {np.mean(np.abs(sparse_upper - hash_upper)):.4f}
+        """))
 
     # Top row: Scatter plot comparing similarities
     ax_scatter = fig.add_subplot(gs[0, :])
@@ -1553,10 +1503,7 @@ def get_SWT_object(
     index = scan_number -1 #scan_number is 1-based, index is 0-based
     with mzml.MzML(mzml_path, use_index=True) as reader: #use_index=True allows us to avoid reading through the entire mzml file
         selected_spectrum = reader.get_by_index(index)
-    # Test to see if we accessed the correct scan: PASSED!
-    # precursor_mz = selected_spectrum['precursorList']['precursor'][0]['isolationWindow']['isolation window target m/z']
-    # print(precursor_mz)
-    
+
     # This finds the cooresponding values in the .mzml file to create our MS2 for a given scan (see the params)
     spectrum_id = selected_spectrum['id']
     retention_time = selected_spectrum['scanList']['scan'][0]['scan start time']
