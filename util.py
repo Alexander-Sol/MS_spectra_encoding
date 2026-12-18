@@ -436,7 +436,8 @@ def build_lcms_image(points, mz_bin=0.01, mz_range=None, max_intensity=None):
 
     * **RT axis (rows):** one row per MS1 scan (``RT -> 1 MS-scan``). Rows are
       ordered by increasing retention time, so row 0 is the earliest scan.
-    * **m/z axis (columns):** fixed ``mz_bin`` bins (0.01 m/z in DeepIso). Peaks
+    * **m/z axis (columns):** fixed ``mz_bin`` bins (0.01 m/z in DeepIso), each centered
+      on a multiple of ``mz_bin`` so a peak is rounded to the nearest 0.01. Peaks
       landing in the same (scan, m/z-bin) cell have their intensities summed.
 
     Fixing the resolution is the whole point of the comparison with PointIso: it
@@ -485,7 +486,10 @@ def build_lcms_image(points, mz_bin=0.01, mz_range=None, max_intensity=None):
         lo_mz, hi_mz = float(mz_range[0]), float(mz_range[1])
         df = df[(df['mz'] >= lo_mz) & (df['mz'] <= hi_mz)]
 
-    # m/z columns: fixed-width bins spanning [lo_mz, hi_mz].
+    # m/z columns: fixed-width bins, each *centered* on a multiple of mz_bin, so a peak
+    # goes to the nearest 0.01 value (1157.5483 -> 1157.55). Bin edges therefore sit
+    # halfway between those values (..., 1157.545, 1157.555, ...).
+    lo_mz = np.round(lo_mz / mz_bin) * mz_bin - mz_bin / 2
     n_mz = max(1, int(np.ceil((hi_mz - lo_mz) / mz_bin)))
     mz_edges = lo_mz + mz_bin * np.arange(n_mz + 1)
 
@@ -978,6 +982,116 @@ def plot_lcms_point_cloud(cloud, title=None, sticks=False):
         ax.set_title(title)
         fig.tight_layout()
         return fig
+
+
+def plot_binning_rows(points):
+    """Step 1 of the DeepIso encoding: every MS1 scan becomes one row of the image.
+
+    Draws the raw peaks of an LC-MS region twice. Left: at their true retention
+    times, where the gaps between MS1 scans are uneven (MS2 scans are collected in
+    between). Right: the same peaks after each scan is given a row number, so the
+    rows are evenly spaced and RT is no longer stored -- only the scan order.
+
+    Parameters
+    ----------
+    points : pandas.DataFrame
+        Output of :func:`get_lcms_map_region` (``scan``, ``rt``, ``mz``, ``intensity``).
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+    """
+    scans = points[['scan', 'rt']].drop_duplicates().sort_values('rt').reset_index(drop=True)
+    row_of_scan = {s: i for i, s in enumerate(scans['scan'])}
+    rows = points['scan'].map(row_of_scan)
+    size = 8 + 120 * points['intensity'] / points['intensity'].max()
+
+    fig, (ax_rt, ax_row) = plt.subplots(1, 2, figsize=(12, 5.5), sharex=True)
+    for _, s in scans.iterrows():
+        ax_rt.axhline(s['rt'], color='0.85', lw=0.8, zorder=0)
+    apex_scan = points.groupby('scan')['intensity'].sum().idxmax()
+    colors = np.where(points['scan'] == apex_scan, 'tab:orange', 'black')
+    ax_rt.scatter(points['mz'], points['rt'], s=size, c=colors)
+    ax_rt.set_ylabel('retention time (min)')
+    ax_rt.set_title('Before: peaks at their measured RT\n(gaps between MS1 scans are uneven)')
+
+    for i in range(len(scans)):
+        ax_row.axhline(i, color='0.85', lw=0.8, zorder=0)
+    ax_row.scatter(points['mz'], rows, s=size, c=colors)
+    ax_row.set_yticks(range(0, len(scans), 2))
+    ax_row.set_ylabel('image row (= MS1 scan index)')
+    ax_row.set_title('After: one row per MS1 scan\n(rows are evenly spaced; row 0 = earliest scan)')
+    ax_row.set_ylim(len(scans) - 0.5, -0.5)  # row 0 at the top, like an image
+    ax_rt.invert_yaxis()                      # match: earliest scan at the top
+
+    # Label a few rows with their scan numbers so the two panels can be matched up.
+    for i in range(0, len(scans), 4):
+        ax_row.annotate(f"scan {scans['scan'][i]}", (1.0, i), xycoords=('axes fraction', 'data'),
+                        xytext=(4, 0), textcoords='offset points', va='center', fontsize=8, color='0.4')
+    for ax in (ax_rt, ax_row):
+        ax.set_xlabel('m/z')
+    fig.suptitle(f'Step 1: MS1 scans become rows (dot size = intensity; '
+                 f'orange = apex scan {apex_scan}, image row {row_of_scan[apex_scan]})',
+                 fontweight='bold')
+    fig.tight_layout()
+    return fig
+
+
+def plot_binning_pixels(image, points, scan):
+    """Step 3 of the DeepIso encoding: intensities are rescaled to 0-255 gray pixels.
+
+    Takes one row (one MS1 scan) of a DeepIso image. Top: the scan's raw peaks as
+    sticks, with their intensities on the left axis and the pixel value they map to
+    on the right axis (``pixel = round(intensity / max_intensity * 255)``, where
+    ``max_intensity`` is the brightest cell in the whole window). Bottom: the same
+    row as the strip of grayscale pixels the CNN actually sees -- mostly black.
+
+    Parameters
+    ----------
+    image : dict
+        Output of :func:`build_lcms_image`.
+    points : pandas.DataFrame
+        The points ``image`` was built from.
+    scan : int
+        MS1 scan number of the row to show.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+    """
+    row = int(np.where(image['scan_values'] == scan)[0][0])
+    pixels = image['image'][row]
+    edges = image['mz_edges']
+    max_int = image['max_intensity']
+    peaks = points[(points['scan'] == scan) & (points['mz'] >= edges[0]) & (points['mz'] <= edges[-1])]
+
+    fig, (ax_top, ax_strip) = plt.subplots(2, 1, figsize=(12, 5.5), sharex=True,
+                                           gridspec_kw={'height_ratios': [3, 1]})
+    ax_top.vlines(peaks['mz'], 0, peaks['intensity'], color='black', lw=2)
+    for _, p in peaks.iterrows():
+        px = int(round(p['intensity'] / max_int * 255))
+        ax_top.annotate(f"{p['intensity']:.2e}\n-> {px}", (p['mz'], p['intensity']),
+                        xytext=(0, 4), textcoords='offset points', ha='center', fontsize=8)
+    ax_top.set_ylim(0, max_int * 1.25)
+    ax_top.set_xlim(edges[0] - 0.05, edges[-1] + 0.05)
+    ax_top.set_ylabel('raw intensity')
+    right = ax_top.twinx()
+    right.set_ylim(0, 255 * 1.25)
+    right.set_yticks([0, 64, 128, 192, 255])
+    right.set_ylabel('pixel value (0-255)')
+    ax_top.set_title(f'Step 3: intensity -> 8-bit gray pixel  (scan {scan}, image row {row})\n'
+                     f'pixel = round(intensity / {max_int:.2e} x 255); '
+                     f'{max_int:.2e} is the brightest cell in the window', fontweight='bold')
+
+    ax_strip.imshow(pixels[np.newaxis, :], cmap='gray', vmin=0, vmax=255, aspect='auto',
+                    extent=(edges[0], edges[-1], 0, 1), interpolation='nearest')
+    ax_strip.set_yticks([])
+    ax_strip.set_xlabel('m/z')
+    n_lit = int((pixels > 0).sum())
+    ax_strip.set_title(f'the same row as the CNN sees it: {len(pixels)} pixels, '
+                       f'{n_lit} lit, {len(pixels) - n_lit} black', fontsize=10)
+    fig.tight_layout()
+    return fig
 
 
 def plot_MS2(ms2_spectrum, title=None, parent=None):
